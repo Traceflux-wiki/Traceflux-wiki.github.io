@@ -1,243 +1,81 @@
-# From Traces to Insight: Turning TraceFlux Data into Live Metrics with Kafka, Flink and Grafana
+# Beyond Telemetry Streaming: Extending Traceflux with Kafka
 
-*How a stream of agent traces becomes a dashboard you can read at a glance, and a data source you can reuse everywhere else.*
+*Building on Traceflux’s telemetry pipeline to power monitoring, workflow analytics and downstream applications.*
 
----
+## The next step begins where the stream ends
 
-## Why we wrote this
+In the announcement post, we introduced Traceflux as an open-source, OpenTelemetry-native library for capturing, correlating, normalizing and streaming AI agent telemetry to Apache Kafka. The goal was straightforward: make activity across agents, tools and model interactions available as a continuous stream, without asking teams to rebuild their existing instrumentation.
 
-If you have ever run a team of AI agents, you know the feeling. A user asks a question, a coordinator agent hands work to three other agents, each one calls a few tools and a few models, and an answer comes back. Sometimes it is fast and right. Sometimes it is slow. Sometimes it is wrong, and nobody can tell where it went off track.
+That establishes the telemetry pipeline. The next question is what teams can do with the data once it reaches Kafka.
 
-You can open a single trace and read it like a story. That works for one run. It does not work when you have a thousand runs an hour, and the questions you really want answered are about *patterns*:
+Kafka creates a useful separation between the applications producing telemetry and the systems that consume it. Agent applications can continue to emit spans through their existing instrumentation, Traceflux can take care of making those signals available as events, and independent consumers can use the stream for different operational and analytical needs.
 
-- Is any tool failing more than usual?
-- Which agent is getting slower?
-- Are agents bouncing the same request back and forth?
-- How many steps does a typical request take, and is that number creeping up?
+## One customer request. Many moving parts.
 
-Answering those questions means turning individual events into numbers that update continuously. That is what this post is about.
+Consider the customer-service workflow from the announcement post. One agent interprets a customer request, another retrieves account information, and a third performs an action. A coordinator connects these steps and returns a response.
 
----
+From the application's point of view, this may look like one request. In practice, it can involve several agent executions, model calls, tool invocations and hand-offs. If the workflow stalls or returns an unexpected result, teams need to understand how those individual operations fit together.
 
-## Where TraceFlux fits
+Traceflux addresses the telemetry side of this problem. It captures the signals produced by supported instrumentation, preserves source attributes and trace relationships, adds normalized observation data and correlation context, and exports records to Kafka. With the telemetry available as a stream, teams can go beyond inspecting individual traces and build consumers that answer broader questions.
 
-[TraceFlux](./blog-announcing-traceflux.md) gives multi-agent systems a common way to report what they are doing. Every agent step, tool call and model call is captured as a *span*, and those spans are published to Kafka on a topic called `traceflux.spans`. Each span says who did something, what it was, how long it took, whether it succeeded, and which conversation it belonged to.
+For example: How long does account retrieval usually take? Which tool is responsible for repeated failures? Are retries concentrated in one agent? Does a change to a prompt or model affect the overall workflow?
 
-This is a good place to start, for three reasons:
+## One telemetry pipeline. Many ways to put it to work.
 
-1. **One format for everything.** It does not matter which framework or which team built the agent. The spans look the same, so one set of metrics works for all of them.
-2. **Kafka keeps the history.** Events are stored in order and can be read by many consumers. A new dashboard, alert or analysis can read the same data without touching the agents.
-3. **Nothing in the agents has to change.** Metrics are computed *outside* the agent code, from the stream.
+The architecture introduced in the announcement post remains the foundation. Agent applications produce telemetry through existing instrumentation; Traceflux captures and prepares that telemetry; Kafka makes the resulting records available to downstream applications.
 
-In short, TraceFlux gets the raw facts into Kafka. The rest of this post is about what you build on top of them.
+The extension is at the consumer side. Rather than routing telemetry into only one dashboard or analysis tool, multiple independent consumer applications can subscribe to the Kafka topics. Each can focus on a different concern without changing the agent application or its instrumentation.
 
----
 
-## The pipeline at a glance
+![Traceflux Kafka consumer architecture](images/traceflux_kafka_followup_architecture.png)
 
-The `traceflux-grafana-dashboard` project is a ready-made example of that "what you build on top". It is deliberately simple:
+*Figure 1. Building on the Traceflux telemetry pipeline: Kafka makes agent telemetry available to independent downstream consumers.*
 
-```
- Your agents
-     │  (TraceFlux)
-     ▼
- Kafka  ── traceflux.spans
-     │
-     ▼
- Metrics step  ── counts, durations, errors, flows
-     │
-     ▼
- Prometheus  ── stores the numbers over time
-     │
-     ▼
- Grafana  ── the dashboard
-```
+## Turning Kafka events into operational value
 
-Here is what each stage does in plain terms.
+Once Traceflux publishes telemetry to Kafka, teams can connect the stream to the systems that best fit their requirements. The following are examples of downstream capabilities that can be built on top of the records; they are not features that Traceflux performs by itself.
 
-**Kafka** holds the stream of spans.
+## See problems as they unfold
 
-**The metrics step** reads those spans and keeps running tallies: how many spans of each kind, how many failed, how long they took, which step led to which. The dashboard project ships with a small exporter that does this, and it is the quickest way to get a first dashboard on screen. It is also the step you outgrow first, which is where Flink comes in (next section).
+A monitoring consumer can derive metrics such as request volume, error rates, tool latency, model latency and end-to-end workflow duration. These metrics can be exposed to Prometheus and visualized in Grafana. Engineers can use the dashboards to spot changes in behaviour and then inspect the related trace or session to understand the underlying sequence of operations.
 
-**Prometheus** is a time-series database. It asks the metrics step for its current numbers every few seconds and remembers them, so you can look at trends instead of just "right now".
+The Traceflux dashboard example illustrates this pattern: a consumer reads Kafka records, derives operational metrics and exposes them for visualization. It is one possible consumer of the stream, rather than a required part of Traceflux.
 
-**Grafana** draws the pictures. The provisioned *TraceFlux Spans Dashboard* includes:
+## Understand the workflow, not just the span
 
-- headline counters: total spans, error spans, unique sessions, unique traces, workflow runs and LLM calls;
-- breakdowns by span type (agent, tool, model) and by status;
-- tool and agent activity by name;
-- latency percentiles for tools, model calls and whole workflows;
-- success versus error outcomes for full workflow runs;
-- a **session flow diagram**, where you pick a session and see which agent called which tool and model, with errors highlighted.
+Some questions require looking across many events rather than at one trace at a time. A stream-processing application, such as one built with Apache Flink or a Kafka consumer, can aggregate events over time windows, correlate activity across agents and calculate workflow-level measures.
 
-To try it, start the stack, open Grafana on port 3005, and pick the TraceFlux Spans Dashboard. If agents are producing spans, you will see numbers move within seconds.
+For the customer-service example, a processing job could measure the time spent retrieving account information, identify repeated tool retries, or compare end-to-end latency across workflow paths. It could publish derived metrics or events to other Kafka topics for dashboards and applications to consume.
 
----
+## Measure quality alongside execution
 
-## Where Flink comes in
+Execution telemetry can also be considered alongside evaluation results. A separate evaluator can consume relevant spans and scores, apply deterministic checks or model-based evaluation, and publish its results for further analysis.
 
-A simple exporter is perfect for counts and durations. But some of the most useful questions are not about single spans. They are about *what happened over a window of time* or *over a whole conversation*:
+This makes it possible to explore questions about quality and execution together: whether a particular tool failure affects the final response, whether a model or prompt update changes task success, or whether some workflow paths consistently produce better outcomes. Keeping evaluation in a separate consumer allows teams to evolve their evaluation approach without changing the telemetry pipeline.
 
-- "What is this tool's failure rate over its last 50 calls?"
-- "Did this request call the same agent three times?"
-- "How many agents were affected downstream when that tool failed?"
+## Keep the history. Find the patterns.
 
-Those need a system that remembers context, works through events in order, and keeps running without losing its place if something restarts. That is exactly what **Apache Flink** is built for. It reads from Kafka continuously, keeps state for each tool, agent or conversation, and writes results back to Kafka as new topics.
+Real-time monitoring is only one requirement. Teams may also want to retain selected telemetry, compare behaviour across application releases, join execution data with business records or run offline analysis over historical workflows.
 
-The pattern is the same for every metric, which is what makes it approachable:
+Kafka consumers can route the records to a data lake, warehouse or analytical store chosen for those needs. The storage and query technologies can evolve independently. Traceflux provides the telemetry stream; the downstream data platform is responsible for retention, querying and historical analysis.
 
-1. **Read** events from Kafka.
-2. **Group** them by whatever you care about: a tool, an agent, or one conversation.
-3. **Remember** a little about each group, such as the last N calls or the list of agents seen so far.
-4. **Calculate** the number when something changes.
-5. **Publish** the result to a Kafka topic, one topic per metric.
+## Turn signals into action—with control
 
-From there, Prometheus and Grafana pick it up exactly as before, and so can anything else that can read Kafka.
+A further step is to use telemetry to trigger investigation or operational workflows. For example, a monitoring consumer could raise an alert when a tool's error rate crosses a threshold. A diagnosis service could then inspect the spans associated with an affected session and identify which stage contributed to the failure. A separate response workflow could decide whether to retry, use a fallback or request human intervention.
 
----
+These capabilities belong to downstream applications, not to Traceflux itself. Keeping capture and delivery separate from diagnosis and action allows teams to apply their own policies, permissions and safeguards.
 
-## The kinds of metrics you can build
+## A foundation that grows with your system
 
-The companion `multi-agent-metrics` project is a collection of Flink jobs that follow the pattern above. Each job is a small file, and a single manifest (`metrics.yaml`) lists which ones are switched on. Adding a metric means writing one job and adding one entry to that list; turning one off means flipping `enabled: false`.
+The announcement post focused on making agent telemetry available as a correlated, normalized stream. This follow-up shows why that streaming boundary matters: the same Kafka topics can support several independent consumers, from dashboards and stream processing to evaluation, historical analysis and operational workflows.
 
-It helps to think of the metrics in layers, from "how is this one thing doing" up to "how well did the whole system do".
+Teams do not need to build all of these capabilities at once. They can begin by connecting a monitoring consumer, then add processing or storage as their requirements grow. The agent application and its instrumentation can remain largely unchanged while the downstream architecture evolves.
 
-### 1. Health of individual tools and agents
+That is the role of Traceflux: provide a consistent path from existing agent instrumentation to Kafka, so teams can decide how to use their telemetry and extend it with the systems they already operate.
 
-These watch a single tool or agent over a sliding window of recent calls.
+## Continue exploring Traceflux
 
-| Metric | Question it answers |
-|---|---|
-| Tool health | Is this tool up, and what is its recent failure rate? |
-| Tool latency | Is this tool getting slower? |
-| Agent health | Is this agent completing its work reliably? |
-| Agent latency | How long does this agent take, recently? |
+- Traceflux announcement: https://traceflux-wiki.github.io/
+- Source repository: https://github.com/IBM-Labs/traceflux
+- User guide: https://github.com/IBM-Labs/traceflux/blob/main/USERGUIDE.md
 
-### 2. Efficiency of a single request
-
-These look at one conversation from start to finish and ask whether the system worked sensibly.
-
-| Metric | Question it answers |
-|---|---|
-| Average steps | How much work did it take to satisfy this request? |
-| Agent loop index | Were agents called repeatedly for the same request? |
-| Unnecessary path ratio | How much of the work turned out to be wasted? |
-| Compactness | Was the request solved in few steps? |
-| API call efficiency | How many tool calls did it cost, and is that drifting? |
-| Delegation efficiency | Did the coordinator hand work to the right agents? |
-| Task completion rate | Did the request reach a successful end? |
-
-### 3. Impact and risk
-
-| Metric | Question it answers |
-|---|---|
-| Failure fan-out | When a tool fails, how many agents downstream are affected? |
-| Safety violations | Did any agent use a tool or delegate to an agent it should not? |
-
-### 4. Quality and judgement
-
-These go beyond counting and timing.
-
-| Metric | Question it answers |
-|---|---|
-| Tool routing confidence | Does the tool the agent chose actually fit what the user asked for? |
-| Agent activation accuracy | Did the right agent and tool path get used for this intent? |
-| LLM judge | How clear was the communication, how good was the planning, how good was the final answer (scored 1 to 5)? |
-
-A few of these call a language model to act as a judge, so they need model credentials and can be switched off independently. The others need nothing beyond the event stream.
-
-Because every job publishes to its own `metric_*` topic, you can mix and match. A team that only cares about tool reliability enables four jobs. A team doing a deeper evaluation enables all sixteen.
-
----
-
-## What it looks like in practice
-
-Take the "agent loop index" as a concrete example. The idea is simple: of all the times an agent was called during one request, how many were repeats?
-
-If a coordinator calls the inventory agent, then the payment agent, then the inventory agent again, that is three calls and one repeat, so the loop index is about 0.33. A value near zero means a clean hand-off. A value that creeps upward across many requests suggests agents are retrying or going in circles, and it is time to look at a few traces.
-
-The Flink job for this does very little: it listens for "agent A sent a message to agent B" events, keeps a tally per conversation, and publishes one result when the conversation ends. The same shape, with a different tally, gives you most of the other metrics above.
-
----
-
-## Using the Kafka data in other ways: Flink SQL
-
-Not everything needs a custom job. For many questions, **Flink SQL** is enough, and it is much friendlier. You describe the topic as a table, then ask questions in SQL. Flink keeps the answer up to date as new spans arrive.
-
-Here is a simplified example: the error rate of each tool, per minute.
-
-```sql
--- Describe the Kafka topic as a table
-CREATE TABLE spans (
-  trace_id    STRING,
-  span_id     STRING,
-  name        STRING,
-  session_id  STRING,
-  duration_ns BIGINT,
-  status_code STRING,
-  start_time  TIMESTAMP(3),
-  WATERMARK FOR start_time AS start_time - INTERVAL '5' SECOND
-) WITH (
-  'connector' = 'kafka',
-  'topic'     = 'traceflux.spans',
-  'properties.bootstrap.servers' = 'kafka:9092',
-  'format'    = 'json',
-  'scan.startup.mode' = 'earliest-offset'
-);
-
--- Error rate per tool, per minute
-SELECT
-  window_start,
-  name,
-  COUNT(*)                                             AS calls,
-  SUM(CASE WHEN status_code = 'ERROR' THEN 1 ELSE 0 END) AS errors
-FROM TABLE(
-  TUMBLE(TABLE spans, DESCRIPTOR(start_time), INTERVAL '1' MINUTE))
-WHERE name LIKE 'execute_tool%'
-GROUP BY window_start, window_end, name;
-```
-
-*(Field names are simplified for readability; match them to your span schema.)*
-
-Swap the `SELECT` for an `INSERT INTO` another Kafka table and the result becomes a new topic that any other tool can use. A few other things that are one query away:
-
-- **Slowest model calls**: group by model name and compute the 95th percentile of duration.
-- **Cost watch**: count model calls per session and flag sessions over a limit.
-- **Noisy neighbours**: find the sessions that produce the most errors.
-- **Join with other data**: combine spans with a "who is this user" or "which team owns this agent" table, so dashboards can be sliced by team.
-
----
-
-## More ideas with newer technology
-
-Once the spans are a clean, shared stream, a lot of options open up. None of these require changes to your agents.
-
-**Alerts before anyone complains.** Grafana can alert on any Prometheus number, such as "tool failure rate above 20% for five minutes". Flink can go further and spot a *pattern* in the stream, like "agent A failed, then agent B retried three times, then the request timed out", using its pattern-matching support (`MATCH_RECOGNIZE` in Flink SQL).
-
-**A long-term history.** Write the metric topics, or the raw spans, into an open table format such as Apache Iceberg. Now you can ask month-over-month questions, compare versions of an agent, or build evaluation datasets, using the same SQL skills.
-
-**Models in the pipeline.** Recent Flink releases let SQL call a model directly. That makes it possible to label spans as they flow past, for example classifying an error message into a category, without a separate service. The LLM-judge metric above is a heavier version of the same idea.
-
-**A shared schema.** As more teams publish spans, a schema registry with Avro or Protobuf keeps everyone honest about field names and types, so a new field does not silently break a dashboard.
-
-**Closing the loop.** Metric topics are just Kafka topics, so an agent, or a small "operator" agent, can subscribe to them. A rising loop index or failure rate can trigger a remediation step, such as switching to a backup tool or paging a human. That is the point where observability starts feeding back into the system it is watching.
-
-**Other views.** The same topics can feed the Streamlit dashboard from the metrics suite, a log pipeline with Loki, or a notebook for ad-hoc analysis. Kafka does not care who is reading.
-
----
-
-## Getting started
-
-1. **Produce spans.** Instrument your agents with TraceFlux so spans land on `traceflux.spans`.
-2. **Start the dashboard.** In `traceflux-grafana-dashboard`, run `python setup_kafka.py`, then open Grafana at `http://localhost:3005` (admin / admin).
-3. **Add Flink when you want more.** Bring up the metrics suite, check which jobs are running in the Flink UI, and watch the `metric_*` topics fill in.
-4. **Pick your metrics.** Edit `metrics.yaml` to turn jobs on or off, and add your own with one small file and one list entry.
-5. **Try a SQL query.** Define the `spans` table above in the Flink SQL client and start asking your own questions.
-
----
-
-## Wrapping up
-
-Traces tell you what happened in one run. Metrics tell you what is happening across all of them. TraceFlux puts every span on a common Kafka topic; a metrics layer, whether a light exporter or a set of Flink jobs, turns that stream into numbers; Prometheus and Grafana make those numbers visible; and because it all lives in Kafka, the same data is ready for SQL, alerts, long-term analysis and even automated remediation.
-
-Start with the dashboard. Add a Flink job when you need to understand a conversation rather than a single call. And when someone asks "is the agent system healthy?", you will have an answer that does not involve scrolling through logs.
