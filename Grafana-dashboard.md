@@ -1,14 +1,14 @@
-# Beyond Telemetry Streaming: Extending Traceflux with Kafka
+# Beyond Kafka: Building on Traceflux Agent Telemetry
 
-*Building on Traceflux’s telemetry pipeline to power monitoring, workflow analytics and downstream applications.*
+*How downstream Kafka consumers can turn the telemetry published by Traceflux into monitoring, workflow analytics, evaluation and operational applications.*
 
 ## The next step begins where the stream ends
 
-In the announcement post, we introduced Traceflux as an open-source, OpenTelemetry-native library for capturing, correlating, normalizing and streaming AI agent telemetry to Apache Kafka. The goal was straightforward: make activity across agents, tools and model interactions available as a continuous stream, without asking teams to rebuild their existing instrumentation.
+In the announcement post, we introduced Traceflux as an open-source, OpenTelemetry-native library that captures, correlates and normalizes AI agent telemetry, then publishes it to Apache Kafka. It makes activity across agents, tools and model interactions available as a continuous stream without asking teams to rebuild their existing instrumentation.
 
-That establishes the telemetry pipeline. The next question is what teams can do with the data once it reaches Kafka.
+That pipeline is already in place: Traceflux handles telemetry capture and delivery, and Kafka holds the stream for downstream use. This follow-up starts at that point. The question is what teams can build on the Kafka data once Traceflux has published it.
 
-Kafka creates a useful separation between the applications producing telemetry and the systems that consume it. Agent applications can continue to emit spans through their existing instrumentation, Traceflux can take care of making those signals available as events, and independent consumers can use the stream for different operational and analytical needs.
+Kafka separates telemetry production from telemetry consumption. Agent applications continue to run with their existing instrumentation, and Traceflux continues to capture and export their telemetry. Downstream consumers can then subscribe to the Kafka topics independently, each using the same stream for a different operational or analytical purpose.
 
 ## One customer request. Many moving parts.
 
@@ -16,24 +16,23 @@ Consider the customer-service workflow from the announcement post. One agent int
 
 From the application's point of view, this may look like one request. In practice, it can involve several agent executions, model calls, tool invocations and hand-offs. If the workflow stalls or returns an unexpected result, teams need to understand how those individual operations fit together.
 
-Traceflux addresses the telemetry side of this problem. It captures the signals produced by supported instrumentation, preserves source attributes and trace relationships, adds normalized observation data and correlation context, and exports records to Kafka. With the telemetry available as a stream, teams can go beyond inspecting individual traces and build consumers that answer broader questions.
+Traceflux already addresses the telemetry capture and delivery side of this problem. It preserves source attributes and trace relationships, adds normalized observation data and correlation context, and publishes the resulting records to Kafka. The focus now shifts to what downstream applications can do with that stream: go beyond inspecting individual traces and answer broader workflow questions.
 
 For example: How long does account retrieval usually take? Which tool is responsible for repeated failures? Are retries concentrated in one agent? Does a change to a prompt or model affect the overall workflow?
 
-## One telemetry pipeline. Many ways to put it to work.
+## The telemetry pipeline is in place. Now build beyond it.
 
-The architecture introduced in the announcement post remains the foundation. Agent applications produce telemetry through existing instrumentation; Traceflux captures and prepares that telemetry; Kafka makes the resulting records available to downstream applications.
+The architecture introduced in the announcement post remains unchanged: agent applications produce telemetry through existing instrumentation; Traceflux captures, correlates, normalizes and exports it; Kafka makes the resulting records available to other systems.
 
-The extension is at the consumer side. Rather than routing telemetry into only one dashboard or analysis tool, multiple independent consumer applications can subscribe to the Kafka topics. Each can focus on a different concern without changing the agent application or its instrumentation.
-
+The next layer sits after Kafka. Multiple independent consumer applications can subscribe to the topics and use the same telemetry for different purposes. This extends the overall architecture beyond the Traceflux-to-Kafka pipeline—not Traceflux's capture or export responsibilities. These consumers can be added without changing the agent application or its instrumentation.
 
 ![Traceflux Kafka consumer architecture](images/traceflux_kafka_followup_architecture.png)
 
-*Figure 1. Building on the Traceflux telemetry pipeline: Kafka makes agent telemetry available to independent downstream consumers.*
+*Figure 1. Traceflux publishes agent telemetry to Kafka; independent downstream consumers build on that stream.*
 
 ## Turning Kafka events into operational value
 
-Once Traceflux publishes telemetry to Kafka, teams can connect the stream to the systems that best fit their requirements. The following are examples of downstream capabilities that can be built on top of the records; they are not features that Traceflux performs by itself.
+With telemetry already flowing from Traceflux into Kafka, teams can connect the Kafka topics to the systems that best fit their requirements. The following are examples of downstream capabilities that can be built on top of the records; they are not features that Traceflux performs by itself.
 
 ## See problems as they unfold
 
@@ -71,11 +70,12 @@ The announcement post focused on making agent telemetry available as a correlate
 
 Teams do not need to build all of these capabilities at once. They can begin by connecting a monitoring consumer, then add processing or storage as their requirements grow. The agent application and its instrumentation can remain largely unchanged while the downstream architecture evolves.
 
-That is the role of Traceflux: provide a consistent path from existing agent instrumentation to Kafka, so teams can decide how to use their telemetry and extend it with the systems they already operate.
+Traceflux remains focused on capturing, correlating, normalizing and delivering agent telemetry to Kafka. The opportunity described here begins downstream: teams can build on that stream with the processing, storage, analytics and operational systems they already use.
 
 ## Continue exploring Traceflux
 
 - Traceflux announcement: https://traceflux-wiki.github.io/
 - Source repository: https://github.com/IBM-Labs/traceflux
 - User guide: https://github.com/IBM-Labs/traceflux/blob/main/USERGUIDE.md
+
 
